@@ -17,15 +17,14 @@ class RepoRequest(BaseModel):
 @router.post("/repos")
 def add_repo(repo_request: RepoRequest, current_user: str = Depends(get_current_user)):
     with Session(engine) as session:
-        # Normalize URL — remove trailing .git if present
+        # Normalize URL — remove trailing slash and .git suffix
         clean_url = repo_request.url.rstrip("/").removesuffix(".git")
-        # Get the current user
+
         user = session.exec(select(User).where(User.username == current_user)).first()
 
-        # Check if THIS user already added this repo
         existing = session.exec(
             select(Repository).where(
-                Repository.url == repo_request.url,
+                Repository.url == clean_url,
                 Repository.owner_id == user.id
             )
         ).first()
@@ -38,19 +37,16 @@ def add_repo(repo_request: RepoRequest, current_user: str = Depends(get_current_
                 "already_exists": True
             }
 
-        # Save the repo record
-        new_repo = Repository(url=repo_request.url, owner_id=user.id)
+        new_repo = Repository(url=clean_url, owner_id=user.id)
         session.add(new_repo)
         session.commit()
         session.refresh(new_repo)
 
-        # Fetch files from GitHub
         try:
-            files = fetch_repo_files(repo_request.url)
+            files = fetch_repo_files(clean_url)
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
 
-        # Save each file as a CodeChunk
         for file in files:
             chunk = CodeChunk(
                 file_name=file["file_name"],

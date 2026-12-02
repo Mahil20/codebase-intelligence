@@ -7,12 +7,58 @@ from models import CodeChunk, ChatMessage
 from auth import get_current_user
 from embeddings import get_embedding, find_similar_chunks
 import os
+import time
 from dotenv import load_dotenv
 
 load_dotenv()
 
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
 router = APIRouter()
+
+# def ask_gemini(prompt: str) -> str:
+#     for attempt in range(3):
+#         try:
+#             response = client.models.generate_content(
+#                 model="gemini-3.5-flash",
+#                 contents=prompt
+#             )
+#             return response.text
+#         except Exception as e:
+#             if "503" in str(e) and attempt < 2:
+#                 time.sleep(2 * (attempt + 1))  # wait 2s, then 4s
+#                 continue
+#             raise HTTPException(
+#                 status_code=503,
+#                 detail="The AI model is busy right now. Please try again in a minute."
+#             )
+
+
+MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"]
+
+def ask_gemini(prompt: str) -> str:
+    last_error = None
+    for model_name in MODELS:
+        for attempt in range(2):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt
+                )
+                return response.text
+            except Exception as e:
+                last_error = e
+                print(f"{model_name} attempt {attempt + 1} failed: {e}")
+                if "503" in str(e):
+                    time.sleep(2)
+                    continue
+                break   # a different error: go to the next model
+
+    if "503" in str(last_error):
+        raise HTTPException(
+            status_code=503,
+            detail="The AI models are busy right now. Please try again in a minute."
+        )
+    raise HTTPException(status_code=500, detail=f"AI error: {last_error}")
 
 class ChatRequest(BaseModel):
     question: str
@@ -58,12 +104,13 @@ Question: {chat_request.question}
 
 Answer:"""
 
-        response = client.models.generate_content(
-            model="gemini-3.5-flash",
-            contents=prompt
-        )
+        # response = client.models.generate_content(
+        #     model="gemini-3.5-flash",
+        #     contents=prompt
+        # )
 
-        answer = response.text
+        # answer = response.text
+        answer = ask_gemini(prompt)
 
         # Step 6: save to chat history
         chat_message = ChatMessage(
@@ -111,12 +158,19 @@ Code to review:
 
 Code Review:"""
 
-        response = client.models.generate_content(
-            model="gemini-3.5-flash",
-            contents=prompt
-        )
+        # response = client.models.generate_content(
+        #     model="gemini-3.5-flash",
+        #     contents=prompt
+        # )
+
+        # return {
+        #     "scan_result": response.text,
+        #     "files_scanned": len(chunks[:10])
+        # }
+
+        scan_result = ask_gemini(prompt)
 
         return {
-            "scan_result": response.text,
+            "scan_result": scan_result,
             "files_scanned": len(chunks[:10])
         }
